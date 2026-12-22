@@ -1,0 +1,33 @@
+name: Refresh college RSS
+on:
+  schedule:
+    - cron: '37 0-13,23 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - college_rss.py
+      - .github/workflows/refresh.yml
+
+permissions:
+  contents: write
+concurrency:
+  group: refresh-college
+  cancel-in-progress: false
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v6
+      - name: Build and verify RSS
+        run: python3 college_rss.py college.xml
+      - name: Publish verified snapshot
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- college.xml
+          if ! git diff --cached --quiet; then
+            git commit -m 'Refresh college RSS and lastBuildDate'
+            git push origin HEAD:main
+          fi
