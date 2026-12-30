@@ -18,7 +18,9 @@ from pathlib import Path
 BIZ = "Mzk2NDQzNzUwMg=="
 ALBUM = "4087656307795394577"
 SOURCE = "香港科技大学广州藏修书院"
-TITLE = "书院一活动集"
+SOURCE_USERNAME = "gh_d2eee04da5a7"
+TAG_ID = "10996050806809034753"
+TITLE = "书院活动集"
 HOME = "https://mp.weixin.qq.com/mp/appmsgalbum?" + url.urlencode(
     {"__biz": BIZ, "action": "getalbum", "album_id": ALBUM})
 API = HOME + "&count=100&is_reverse=1&f=json"
@@ -43,8 +45,16 @@ def entries(data):
         raise ValueError("Source returned an error")
     album = data["getalbum_resp"]
     info = album["base_info"]
-    if (info["nickname"], info["title"]) != (SOURCE, TITLE):
-        raise ValueError("Unexpected account or album")
+    if (info["nickname"], info["username"]) != (SOURCE, SOURCE_USERNAME):
+        raise ValueError("Unexpected source account")
+    tag = url.urlsplit(info["public_tag_link"])
+    tag_query = url.parse_qs(tag.query)
+    if (tag.scheme != "https" or tag.hostname != "mp.weixin.qq.com"
+            or tag.path != "/mp/publictag" or tag_query.get("action") != ["get"]
+            or tag_query.get("tag_id") != [TAG_ID]):
+        raise ValueError("Unexpected album tag")
+    if not info["title"].strip():
+        raise ValueError("Missing album title")
     seen = set()
     rows = []
     for item in album["article_list"]:
@@ -71,10 +81,10 @@ def entries(data):
     return sorted(rows, reverse=True)
 
 
-def render(rows):
+def render(rows, album_title=TITLE):
     root = ET.Element("rss", version="2.0")
     channel = ET.SubElement(root, "channel")
-    ET.SubElement(channel, "title").text = SOURCE + " · " + TITLE
+    ET.SubElement(channel, "title").text = SOURCE + " · " + album_title
     ET.SubElement(channel, "link").text = HOME
     ET.SubElement(channel, "description").text = "书院活动合集，文章时间为发布时间。活动详情请看原文。"
     ET.SubElement(channel, "language").text = "zh-CN"
@@ -90,8 +100,10 @@ def render(rows):
 
 
 def update(target):
-    rows = entries(fetch())
-    xml = render(rows)
+    data = fetch()
+    rows = entries(data)
+    album_title = data["getalbum_resp"]["base_info"]["title"].strip()
+    xml = render(rows, album_title)
     articles = ET.fromstring(xml).findall("./channel/item")
     if [i.findtext("guid") for i in articles] != [r[1] for r in rows]:
         raise ValueError("RSS verification failed")
@@ -115,4 +127,5 @@ if __name__ == "__main__":
     try:
         update(Path(sys.argv[1]) if len(sys.argv) > 1 else Path("college.xml"))
     except Exception as error:
-        sys.exit("RSS refresh failed (" + type(error).__name__ + "). Do not mark this check successful.")
+        detail = str(error).replace("\r", " ").replace("\n", " ")
+        sys.exit(f"RSS refresh failed ({type(error).__name__}): {detail}")
